@@ -1,8 +1,12 @@
-﻿import asyncio
+import asyncio
 import logging
 import aiohttp
 import json
 import re
+import os
+import uuid
+import html
+from datetime import datetime
 from typing import Optional, Dict, Any, List
 from aiogram import Bot, Dispatcher, types, F
 from aiogram.filters import Command, CommandStart
@@ -23,26 +27,461 @@ bot = Bot(token=TOKEN)
 dp = Dispatcher()
 
 OWNER_ID = None
+TEMP_DIR = "temp_reports"
+os.makedirs(TEMP_DIR, exist_ok=True)
 
 def clean_text(text):
     if text is None:
         return ""
     return str(text).strip()
 
+def escape_html(text):
+    return html.escape(str(text))
+
+def generate_stylish_html_report(query: str, data: Dict[str, Any], search_type: str) -> str:
+    results = data.get("results", [])
+    first_result = results[0] if results else {}
+    remaining_results = results[1:] if len(results) > 1 else []
+    
+    type_display = {
+        "number": "Phone Number",
+        "email": "Email Address",
+        "fio": "Full Name",
+        "ip": "IP Address",
+        "auto": "License Plate",
+        "vin": "VIN Number",
+        "nick": "Nickname",
+        "pass": "Password",
+        "snils": "SNILS",
+        "inn": "INN",
+        "vk": "VK Profile"
+    }.get(search_type, search_type)
+    
+    phone_info = data.get("phone_info", {})
+    ip_info = data.get("ip_info", {})
+    
+    particles = "\n".join([f'<div class="particle" style="left: {i}%; animation-delay: -{i}s;"></div>' for i in range(1, 21)])
+    
+    first_result_html = ""
+    for key, value in first_result.items():
+        if value is not None and clean_text(value):
+            first_result_html += f"""
+            <div class="data-row">
+                <span class="data-key">{escape_html(key)}</span>
+                <span class="data-value"><code>{escape_html(str(value))}</code></span>
+            </div>"""
+    
+    phone_info_html = ""
+    if phone_info:
+        phone_fields = [
+            ("operator", "Operator"),
+            ("region", "Region"),
+            ("local_time", "Local Time")
+        ]
+        for field_key, field_label in phone_fields:
+            if phone_info.get(field_key):
+                phone_info_html += f"""
+                <div class="data-row">
+                    <span class="data-key">{field_label}</span>
+                    <span class="data-value"><code>{escape_html(phone_info.get(field_key, ''))}</code></span>
+                </div>"""
+    
+    ip_info_html = ""
+    if ip_info:
+        ip_fields = [
+            ("country", "Country"),
+            ("city", "City"),
+            ("provider", "Provider"),
+            ("timezone", "Timezone"),
+            ("coords", "Coordinates")
+        ]
+        for field_key, field_label in ip_fields:
+            if ip_info.get(field_key):
+                ip_info_html += f"""
+                <div class="data-row">
+                    <span class="data-key">{field_label}</span>
+                    <span class="data-value"><code>{escape_html(ip_info.get(field_key, ''))}</code></span>
+                </div>"""
+    
+    remaining_html = ""
+    for idx, result in enumerate(remaining_results, 1):
+        result_html = ""
+        for key, value in result.items():
+            if value is not None and clean_text(value):
+                result_html += f"""
+                <div class="data-row">
+                    <span class="data-key">{escape_html(key)}</span>
+                    <span class="data-value"><code>{escape_html(str(value))}</code></span>
+                </div>"""
+        if result_html:
+            remaining_html += f"""
+            <div class="result-card">
+                <div class="result-header">
+                    <span class="result-number">Result {idx}</span>
+                    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5">
+                        <path d="M4 4v16h16" stroke="currentColor" stroke-linecap="round"/>
+                        <path d="M8 12h8M8 16h5" stroke="currentColor" stroke-linecap="round"/>
+                    </svg>
+                </div>
+                {result_html}
+            </div>"""
+    
+    html_content = f"""<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>OSINT Report · {escape_html(query)}</title>
+    <style>
+        * {{
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }}
+        
+        body {{
+            font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+            background: #0a0c10;
+            color: #e4e6eb;
+            line-height: 1.6;
+            min-height: 100vh;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            padding: 2rem 1rem;
+            position: relative;
+            overflow-x: hidden;
+        }}
+        
+        .particle {{
+            position: fixed;
+            width: 4px;
+            height: 4px;
+            background: rgba(100, 150, 255, 0.3);
+            border-radius: 50%;
+            pointer-events: none;
+            z-index: 0;
+            animation: float 20s infinite linear;
+        }}
+        
+        @keyframes float {{
+            0% {{
+                transform: translateY(100vh) translateX(0);
+                opacity: 0;
+            }}
+            10% {{
+                opacity: 0.8;
+            }}
+            90% {{
+                opacity: 0.8;
+            }}
+            100% {{
+                transform: translateY(-100px) translateX(100px);
+                opacity: 0;
+            }}
+        }}
+        
+        .container {{
+            max-width: 900px;
+            width: 100%;
+            position: relative;
+            z-index: 10;
+        }}
+        
+        .glass {{
+            background: rgba(20, 25, 35, 0.7);
+            backdrop-filter: blur(12px);
+            -webkit-backdrop-filter: blur(12px);
+            border: 1px solid rgba(255, 255, 255, 0.05);
+            border-radius: 32px;
+            box-shadow: 0 25px 50px -12px rgba(0, 0, 0, 0.5), inset 0 0 0 1px rgba(255, 255, 255, 0.02);
+        }}
+        
+        .report-header {{
+            margin-bottom: 2rem;
+            padding: 1.5rem 2rem;
+        }}
+        
+        .query-badge {{
+            display: inline-block;
+            background: rgba(80, 120, 255, 0.15);
+            border: 1px solid rgba(80, 120, 255, 0.3);
+            border-radius: 100px;
+            padding: 0.35rem 1rem;
+            font-size: 0.85rem;
+            font-weight: 500;
+            letter-spacing: 0.3px;
+            color: #8ab4ff;
+            margin-bottom: 1rem;
+        }}
+        
+        .query-title {{
+            font-size: 2.2rem;
+            font-weight: 600;
+            letter-spacing: -0.02em;
+            line-height: 1.2;
+            margin-bottom: 0.5rem;
+            word-break: break-word;
+        }}
+        
+        .query-meta {{
+            display: flex;
+            gap: 1rem;
+            color: #8f9bb3;
+            font-size: 0.9rem;
+            margin-top: 0.5rem;
+        }}
+        
+        .type-tag {{
+            padding: 0.25rem 0.75rem;
+            background: rgba(255,255,255,0.05);
+            border-radius: 6px;
+            font-size: 0.8rem;
+            font-weight: 500;
+            color: #a0b3d9;
+        }}
+        
+        .timestamp {{
+            padding: 0.25rem 0.75rem;
+            background: rgba(255,255,255,0.03);
+            border-radius: 6px;
+        }}
+        
+        .main-result {{
+            margin-bottom: 2rem;
+            padding: 2rem;
+        }}
+        
+        .section-title {{
+            font-size: 1.1rem;
+            font-weight: 600;
+            text-transform: uppercase;
+            letter-spacing: 0.05em;
+            color: #5f7b9c;
+            margin-bottom: 1.5rem;
+            display: flex;
+            align-items: center;
+            gap: 0.5rem;
+        }}
+        
+        .section-title svg {{
+            width: 20px;
+            height: 20px;
+        }}
+        
+        .data-grid {{
+            display: flex;
+            flex-direction: column;
+            gap: 1rem;
+        }}
+        
+        .data-row {{
+            display: flex;
+            align-items: baseline;
+            padding: 0.75rem 0;
+            border-bottom: 1px solid rgba(255, 255, 255, 0.05);
+        }}
+        
+        .data-key {{
+            width: 140px;
+            font-size: 0.9rem;
+            font-weight: 500;
+            color: #8f9bb3;
+            text-transform: uppercase;
+            letter-spacing: 0.02em;
+        }}
+        
+        .data-value {{
+            flex: 1;
+            font-family: 'JetBrains Mono', 'Fira Code', monospace;
+            font-size: 0.95rem;
+            color: #d4dcec;
+            word-break: break-word;
+        }}
+        
+        .data-value code {{
+            background: rgba(0,0,0,0.3);
+            padding: 0.2rem 0.4rem;
+            border-radius: 4px;
+            font-family: inherit;
+            color: #b7c9e2;
+        }}
+        
+        .info-section {{
+            margin-bottom: 2rem;
+            padding: 1.5rem 2rem;
+        }}
+        
+        .info-grid {{
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(250px, 1fr));
+            gap: 1rem;
+        }}
+        
+        .info-card {{
+            background: rgba(255,255,255,0.02);
+            border-radius: 16px;
+            padding: 1.25rem;
+            border: 1px solid rgba(255,255,255,0.03);
+        }}
+        
+        .info-label {{
+            font-size: 0.8rem;
+            text-transform: uppercase;
+            color: #5f7b9c;
+            margin-bottom: 0.5rem;
+        }}
+        
+        .info-value {{
+            font-size: 1.1rem;
+            font-weight: 500;
+            font-family: 'JetBrains Mono', monospace;
+        }}
+        
+        .additional-results {{
+            margin-top: 2rem;
+        }}
+        
+        .result-card {{
+            background: rgba(255,255,255,0.02);
+            border-radius: 24px;
+            padding: 1.5rem;
+            margin-bottom: 1rem;
+            border: 1px solid rgba(255,255,255,0.03);
+        }}
+        
+        .result-header {{
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            margin-bottom: 1rem;
+            padding-bottom: 0.75rem;
+            border-bottom: 1px solid rgba(255,255,255,0.05);
+        }}
+        
+        .result-number {{
+            font-size: 0.9rem;
+            font-weight: 600;
+            color: #6d8fc6;
+            text-transform: uppercase;
+        }}
+        
+        .footer {{
+            margin-top: 2rem;
+            padding: 1rem 2rem;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            font-size: 0.85rem;
+            color: #5f7b9c;
+        }}
+        
+        .footer-logo svg {{
+            width: 24px;
+            height: 24px;
+        }}
+    </style>
+</head>
+<body>
+    {particles}
+    
+    <div class="container">
+        <div class="report-header glass">
+            <div class="query-badge">OSINT Framework · Secure Report</div>
+            <h1 class="query-title">{escape_html(query)}</h1>
+            <div class="query-meta">
+                <span class="type-tag">{escape_html(type_display)}</span>
+                <span class="timestamp">{datetime.now().strftime('%Y-%m-%d %H:%M UTC')}</span>
+            </div>
+        </div>
+        
+        {f'''
+        <div class="main-result glass">
+            <div class="section-title">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor">
+                    <circle cx="12" cy="12" r="10" stroke="currentColor" stroke-width="1.5"/>
+                    <path d="M12 8v8M8 12h8" stroke="currentColor" stroke-width="1.5"/>
+                </svg>
+                Primary Result
+            </div>
+            <div class="data-grid">
+                {first_result_html}
+            </div>
+        </div>
+        ''' if first_result_html else ''}
+        
+        {f'''
+        <div class="info-section glass">
+            <div class="section-title">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor">
+                    <circle cx="12" cy="12" r="10" stroke="currentColor" stroke-width="1.5"/>
+                    <path d="M12 2v20M2 12h20" stroke="currentColor" stroke-width="1.5" opacity="0.3"/>
+                </svg>
+                Additional Information
+            </div>
+            <div class="info-grid">
+                {phone_info_html}
+                {ip_info_html}
+            </div>
+        </div>
+        ''' if (phone_info_html or ip_info_html) else ''}
+        
+        {f'''
+        <div class="additional-results">
+            <div class="section-title">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor">
+                    <path d="M4 4v16h16M8 12h8M8 16h5" stroke="currentColor" stroke-width="1.5"/>
+                </svg>
+                Additional Results ({len(remaining_results)})
+            </div>
+            {remaining_html}
+        </div>
+        ''' if remaining_html else ''}
+        
+        <div class="footer glass">
+            <div class="footer-logo">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor">
+                    <circle cx="12" cy="12" r="10" stroke="currentColor" stroke-width="1.2"/>
+                    <circle cx="12" cy="12" r="2" fill="currentColor"/>
+                </svg>
+            </div>
+            <div>OSINT Framework · Generated on request</div>
+            <div>v1.0</div>
+        </div>
+    </div>
+    
+    <script>
+        document.querySelectorAll('.data-value code').forEach(el => {{
+            el.addEventListener('mouseenter', () => {{
+                el.style.background = 'rgba(80,120,255,0.2)';
+            }});
+            el.addEventListener('mouseleave', () => {{
+                el.style.background = 'rgba(0,0,0,0.3)';
+            }});
+        }});
+    </script>
+</body>
+</html>"""
+    
+    filename = os.path.join(TEMP_DIR, f"report_{uuid.uuid4().hex}.html")
+    with open(filename, 'w', encoding='utf-8') as f:
+        f.write(html_content)
+    
+    return filename
+
 @dp.business_connection()
 async def handle_business_connection(update: types.BusinessConnection):
-    """Обработчик подключения бизнес-аккаунта"""
     logger.info(f"Business connection received: {update.business_connection.id}")
     logger.info(f"Connected user ID: {update.business_connection.user.id}")
     
     if update.business_connection.user.id == ADMIN_ID:
         global OWNER_ID
         OWNER_ID = update.business_connection.user.id
-        logger.info(f"✅ Owner identified via business connection: {OWNER_ID}")
+        logger.info(f"Owner identified via business connection: {OWNER_ID}")
 
 @dp.business_message()
 async def handle_business_message(message: types.Message):
-    """Обработчик сообщений в бизнес-чатах (от имени аккаунта)"""
     if not message.text:
         return
         
@@ -54,7 +493,7 @@ async def handle_business_message(message: types.Message):
     if text.startswith('.number'):
         parts = text.split()
         if len(parts) < 2:
-            await message.reply("Использование: .number 79998887777")
+            await message.reply("Usage: .number 79998887777")
             return
         query = parts[1].strip()
         await perform_business_search(message, query, "number")
@@ -62,7 +501,7 @@ async def handle_business_message(message: types.Message):
     elif text.startswith('.email'):
         parts = text.split()
         if len(parts) < 2:
-            await message.reply("Использование: .email example@gmail.com")
+            await message.reply("Usage: .email example@gmail.com")
             return
         query = parts[1].strip()
         await perform_business_search(message, query, "email")
@@ -70,7 +509,7 @@ async def handle_business_message(message: types.Message):
     elif text.startswith('.fio'):
         parts = text.split(maxsplit=1)
         if len(parts) < 2:
-            await message.reply("Использование: .fio Иванов Иван Иванович")
+            await message.reply("Usage: .fio Ivanov Ivan Ivanovich")
             return
         query = parts[1].strip()
         await perform_business_search(message, query, "fio")
@@ -78,7 +517,7 @@ async def handle_business_message(message: types.Message):
     elif text.startswith('.ip'):
         parts = text.split()
         if len(parts) < 2:
-            await message.reply("Использование: .ip 8.8.8.8")
+            await message.reply("Usage: .ip 8.8.8.8")
             return
         query = parts[1].strip()
         await perform_business_search(message, query, "ip")
@@ -86,7 +525,7 @@ async def handle_business_message(message: types.Message):
     elif text.startswith('.auto'):
         parts = text.split()
         if len(parts) < 2:
-            await message.reply("Использование: .auto A123BC77")
+            await message.reply("Usage: .auto A123BC77")
             return
         query = parts[1].strip()
         await perform_business_search(message, query, "auto")
@@ -94,7 +533,7 @@ async def handle_business_message(message: types.Message):
     elif text.startswith('.vin'):
         parts = text.split()
         if len(parts) < 2:
-            await message.reply("Использование: .vin 1HGBH41JXMN109186")
+            await message.reply("Usage: .vin 1HGBH41JXMN109186")
             return
         query = parts[1].strip()
         await perform_business_search(message, query, "vin")
@@ -102,7 +541,7 @@ async def handle_business_message(message: types.Message):
     elif text.startswith('.nick'):
         parts = text.split(maxsplit=1)
         if len(parts) < 2:
-            await message.reply("Использование: .nick username123")
+            await message.reply("Usage: .nick username123")
             return
         query = f"nick:{parts[1].strip()}"
         await perform_business_search(message, query, "nick")
@@ -110,7 +549,7 @@ async def handle_business_message(message: types.Message):
     elif text.startswith('.pass'):
         parts = text.split(maxsplit=1)
         if len(parts) < 2:
-            await message.reply("Использование: .pass qwerty123")
+            await message.reply("Usage: .pass qwerty123")
             return
         query = f"pass:{parts[1].strip()}"
         await perform_business_search(message, query, "pass")
@@ -118,7 +557,7 @@ async def handle_business_message(message: types.Message):
     elif text.startswith('.snils'):
         parts = text.split()
         if len(parts) < 2:
-            await message.reply("Использование: .snils 12345678901")
+            await message.reply("Usage: .snils 12345678901")
             return
         clean = re.sub(r'\D', '', parts[1].strip())
         query = f"snils{clean}"
@@ -127,7 +566,7 @@ async def handle_business_message(message: types.Message):
     elif text.startswith('.inn'):
         parts = text.split()
         if len(parts) < 2:
-            await message.reply("Использование: .inn 582801503237")
+            await message.reply("Usage: .inn 582801503237")
             return
         clean = re.sub(r'\D', '', parts[1].strip())
         query = f"inn{clean}"
@@ -136,7 +575,7 @@ async def handle_business_message(message: types.Message):
     elif text.startswith('.vk'):
         parts = text.split(maxsplit=1)
         if len(parts) < 2:
-            await message.reply("Использование: .vk id123456789")
+            await message.reply("Usage: .vk id123456789")
             return
         query = parts[1].strip()
         if not query.startswith('vkid') and not 'vk.com' in query:
@@ -145,43 +584,94 @@ async def handle_business_message(message: types.Message):
     
     elif text.startswith('.help'):
         help_text = """
-Доступные команды:
+<code>Available Commands:</code>
 
-.number 79998887777 - поиск по номеру телефона
-.email example@gmail.com - поиск по email
-.fio Иванов Иван Иванович - поиск по ФИО
-.ip 8.8.8.8 - поиск по IP адресу
-.auto A123BC77 - поиск по госномеру
-.vin 1HGBH41JXMN109186 - поиск по VIN
-.nick username123 - поиск по никнейму
-.pass qwerty123 - поиск по паролю
-.snils 12345678901 - поиск по СНИЛС
-.inn 582801503237 - поиск по ИНН
-.vk id123456789 - поиск по VK ID
+<b>.number 79998887777</b> - <i>search by phone number</i>
+<b>.email example@gmail.com</b> - <i>search by email</i>
+<b>.fio Ivanov Ivan Ivanovich</b> - <i>search by full name</i>
+<b>.ip 8.8.8.8</b> - <i>search by IP address</i>
+<b>.auto A123BC77</b> - <i>search by license plate</i>
+<b>.vin 1HGBH41JXMN109186</b> - <i>search by VIN</i>
+<b>.nick username123</b> - <i>search by nickname</i>
+<b>.pass qwerty123</b> - <i>search by password</i>
+<b>.snils 12345678901</b> - <i>search by SNILS</i>
+<b>.inn 582801503237</b> - <i>search by INN</i>
+<b>.vk id123456789</b> - <i>search by VK ID</i>
 """
-        await message.reply(help_text)
+        await message.reply(help_text, parse_mode="HTML")
     
     elif text.startswith('.test'):
         if OWNER_ID and message.from_user.id == OWNER_ID:
             try:
                 await message.delete()
-                await message.reply("Успешно")
+                await message.reply("<b>Success</b>", parse_mode="HTML")
             except:
-                await message.reply("Успешно")
+                await message.reply("<b>Success</b>", parse_mode="HTML")
     
     else:
-        await message.reply("Неизвестная команда. Используйте .help")
+        await message.reply("<i>Unknown command. Use</i> <code>.help</code>", parse_mode="HTML")
 
-@dp.message(CommandStart())
-async def cmd_start(message: types.Message):
-    """Обычный обработчик для личных сообщений с ботом"""
-    global OWNER_ID
-    
+@dp.callback_query(lambda c: c.data == "databases")
+async def show_databases(callback: types.CallbackQuery):
     try:
-        if OWNER_ID is None and message.from_user.id == ADMIN_ID:
-            OWNER_ID = message.from_user.id
-            logger.info(f"Владелец определен: {OWNER_ID}")
-        
+        databases_text = """
+<b>Базы данных находящиеся на наших серверах</b>
+
+<b>Сбербанк (клиенты):</b> <code>~200 млн.</code>         
+<b>DNS-shop:</b> <code>11 млн.</code>                       
+<b>2ГИС (сотрудники):</b> <code>225 тыс.</code>           
+<b>HeadHunter (hh.ru):</b> <code>40 млн.</code>           
+<b>МТС (клиенты):</b> <code>3.7 млн.</code>                  
+<b>Тинькофф Банк:</b> <code>30 млн.</code>                     
+<b>Банк Открытие:</b> <code>10 млн.</code>                     
+<b>QIWI кошельки:</b> <code>22 млн.</code>                    
+<b>ВкусВилл:</b> <code>2.5 млн.</code>                         
+<b>Ашан (сотрудники):</b> <code>1.4 тыс.</code>                  
+<b>Wildberries (фулл):</b> <code>50 млн.</code>               
+<b>Евросеть:</b> <code>20 млн.</code>                          
+<b>Ситилинк:</b> <code>2.8 млн.</code>                        
+<b>Гемотест (лаборатория):</b> <code>400 тыс.</code>            
+<b>Столото (лотореи):</b> <code>3 млн.</code>                 
+<b>ВКонтакте (устаревшие базы):</b> <code>100 млн+.</code>   
+<b>Яндекс (устаревшие хэши):</b> <code>50 млн.</code>        
+<b>Дром (Drom.ru):</b> <code>12.5 млн.</code>                
+<b>Билеты.ру (концерты):</b> <code>7 млн.</code>               
+<b>Спортмастер:</b> <code>2.3 млн.</code>                    
+<b>М.Видео (сотрудники):</b> <code>1.3 тыс.</code>             
+<b>Национальная Медиа Группа:</b> <code>1.1 тыс.</code>    
+<b>Совкомбанк:</b> <code>5.7 млн.</code>                    
+<b>ТКС (Tinkoff Black):</b> <code>30 млн.</code>            
+<b>IVI (ivi.ru):</b> <code>5.5 млн.</code>                    
+<b>Яндекс.Музыка:</b> <code>10 млн.</code>                   
+<b>СберМаркет:</b> <code>4.2 млн.</code>                        
+<b>Метро Кэш энд Керри (сотрудники):</b> <code>15 тыс.</code>  
+<b>Ozon (seller base):</b> <code>1.2 млн.</code>           
+<b>PayPal Russia:</b> <code>4.5 млн.</code>           
+<b>ПФР (данные пенсионеров):</b> <code>неизв.</code> 
+<b>Аэрофлот (пассажиры):</b> <code>30 млн.</code>   
+<b>Ростелеком:</b> <code>3.3 млн.</code>            
+<b>Корус (консалтинг):</b> <code>150 тыс.</code>    
+<b>Открытие Брокер:</b> <code>200 тыс.</code>      
+<b>Роснефть (сотрудники):</b> <code>1.5 млн.</code>
+<b>Росатом (контрагенты):</b> <code>неизв.</code>
+"""
+
+        keyboard = InlineKeyboardMarkup(inline_keyboard=[
+            [InlineKeyboardButton(text="🔙 Back", callback_data="back_to_main")]
+        ])
+
+        await callback.message.edit_text(
+            text=databases_text,
+            parse_mode="HTML",
+            reply_markup=keyboard
+        )
+    except Exception as e:
+        logger.error(f"Error in show_databases: {e}")
+        await callback.answer("❌ Ошибка загрузки списка баз данных")
+
+@dp.callback_query(lambda c: c.data == "back_to_main")
+async def back_to_main(callback: types.CallbackQuery):
+    try:
         keyboard = InlineKeyboardMarkup(inline_keyboard=[
             [
                 InlineKeyboardButton(text="Подключить", callback_data="connect"),
@@ -194,26 +684,20 @@ async def cmd_start(message: types.Message):
         ])
         
         caption = "<b>OSINT - Framework, бот который вы искали!\n\nПолучайте информацию о личности которая вам интересна абсолютно бесплатно.</b>"
-        
-        try:
-            gif_file = FSInputFile("osint.gif")
-            await message.answer_animation(
-                animation=gif_file,
-                caption=caption,
-                parse_mode="HTML",
-                reply_markup=keyboard
-            )
-        except FileNotFoundError:
-            await message.answer(caption, parse_mode="HTML", reply_markup=keyboard)
-            
+
+        await callback.message.edit_text(
+            text=caption,
+            parse_mode="HTML",
+            reply_markup=keyboard
+        )
     except Exception as e:
-        logger.error(f"Start error: {e}")
+        logger.error(f"Error in back_to_main: {e}")
+        await callback.answer("❌ Ошибка возврата в главное меню")
 
 async def perform_business_search(message: types.Message, query: str, search_type: str):
-    """Поиск с отправкой через бизнес-подключение"""
     status_msg = None
     try:
-        status_msg = await message.reply("Поиск...")
+        status_msg = await message.reply("<i>Searching...</i>", parse_mode="HTML")
         
         async with aiohttp.ClientSession() as session:
             encoded_query = quote(query)
@@ -231,113 +715,65 @@ async def perform_business_search(message: types.Message, query: str, search_typ
                             await status_msg.delete()
                         except:
                             pass
-                        await format_and_send_business_results(message, query, data, search_type)
+                        
+                        if not data.get("results"):
+                            await message.reply("<b>Not found</b>", parse_mode="HTML")
+                            return
+                        
+                        html_file = generate_stylish_html_report(query, data, search_type)
+                        
+                        caption = f"<b>Report for</b> <code>{escape_html(query)}</code>\n<i>Primary result shown below, additional data in file</i>"
+                        
+                        await message.reply_document(
+                            document=FSInputFile(html_file),
+                            caption=caption,
+                            parse_mode="HTML"
+                        )
+                        
+                        first_result = data["results"][0] if data["results"] else {}
+                        preview = []
+                        for key, value in list(first_result.items())[:3]:
+                            if value and clean_text(value):
+                                preview.append(f"<b>{escape_html(key)}</b>: <code>{escape_html(str(value))}</code>")
+                        
+                        if preview:
+                            await message.reply("\n".join(preview), parse_mode="HTML")
+                        
+                        try:
+                            os.remove(html_file)
+                        except:
+                            pass
+                            
                     elif response.status == 429:
                         error_data = await response.json()
-                        error_text = error_data.get("error", "Лимит запросов")
-                        await status_msg.edit_text(f"Ошибка: {error_text}")
+                        error_text = error_data.get("error", "Rate limit exceeded")
+                        await status_msg.edit_text(f"<b>Error:</b> <i>{error_text}</i>", parse_mode="HTML")
                     elif response.status == 403:
-                        await status_msg.edit_text("Ошибка: Неверный токен API (403)")
+                        await status_msg.edit_text("<b>Error:</b> <i>Invalid API token</i>", parse_mode="HTML")
                     elif response.status == 401:
-                        await status_msg.edit_text("Ошибка: Токен не передан (401)")
+                        await status_msg.edit_text("<b>Error:</b> <i>Token not provided</i>", parse_mode="HTML")
                     elif response.status == 400:
                         error_data = await response.json()
-                        error_text = error_data.get("error", "Неверный формат запроса")
-                        await status_msg.edit_text(f"Ошибка: {error_text}")
+                        error_text = error_data.get("error", "Invalid request format")
+                        await status_msg.edit_text(f"<b>Error:</b> <i>{error_text}</i>", parse_mode="HTML")
                     else:
-                        await status_msg.edit_text(f"Ошибка API: {response.status}")
+                        await status_msg.edit_text(f"<b>API Error:</b> <i>{response.status}</i>", parse_mode="HTML")
                         
             except asyncio.TimeoutError:
-                await status_msg.edit_text("Ошибка: Превышено время ожидания")
+                await status_msg.edit_text("<b>Error:</b> <i>Request timeout</i>", parse_mode="HTML")
             except aiohttp.ClientError as e:
                 logger.error(f"Client error: {e}")
-                await status_msg.edit_text("Ошибка: Проблема с соединением")
+                await status_msg.edit_text("<b>Error:</b> <i>Connection problem</i>", parse_mode="HTML")
                     
     except Exception as e:
         logger.error(f"Search error: {e}")
         if status_msg:
             try:
-                await status_msg.edit_text("Ошибка при выполнении поиска")
+                await status_msg.edit_text("<b>Error during search</b>", parse_mode="HTML")
             except:
                 pass
         else:
-            await message.reply("Ошибка при выполнении поиска")
-
-async def format_and_send_business_results(message: types.Message, query: str, data: Dict[str, Any], search_type: str):
-    """Форматирование и отправка результатов через бизнес-подключение"""
-    try:
-        if "results" not in data or not data["results"]:
-            await message.reply("Ничего не найдено")
-            return
-        
-        results = data["results"]
-        if len(results) > 2:
-            results = results[:2]
-        
-        output = []
-        
-        type_display = {
-            "number": "number",
-            "email": "email",
-            "fio": "name",
-            "ip": "IP",
-            "auto": "auto",
-            "vin": "VIN",
-            "nick": "nickname",
-            "pass": "password",
-            "snils": "SNILS",
-            "inn": "INN",
-            "vk": "VK"
-        }.get(search_type, search_type)
-        
-        output.append(f"Information by {type_display}: {query}")
-        
-        if "phone_info" in data:
-            phone_info = data["phone_info"]
-            if phone_info.get('operator'):
-                output.append(f"├─<b>Operator</b>: <code>{clean_text(phone_info.get('operator'))}</code>.")
-            if phone_info.get('region'):
-                output.append(f"├─<b>Region</b>: <code>{clean_text(phone_info.get('region'))}</code>.")
-            if phone_info.get('local_time'):
-                output.append(f"├─<b>Local time</b>: <code>{clean_text(phone_info.get('local_time'))}</code>.")
-        
-        if "ip_info" in data:
-            ip_info = data["ip_info"]
-            if ip_info.get('country'):
-                output.append(f"├─<b>Country</b>: <code>{clean_text(ip_info.get('country'))}</code>.")
-            if ip_info.get('city'):
-                output.append(f"├─<b>City</b>: <code>{clean_text(ip_info.get('city'))}</code>.")
-            if ip_info.get('provider'):
-                output.append(f"├─<b>Provider</b>: <code>{clean_text(ip_info.get('provider'))}</code>.")
-            if ip_info.get('timezone'):
-                output.append(f"├─<b>Timezone</b>: <code>{clean_text(ip_info.get('timezone'))}</code>.")
-            if ip_info.get('coords'):
-                output.append(f"├─<b>Coordinates</b>: <code>{clean_text(ip_info.get('coords'))}</code>.")
-        
-        for i, result in enumerate(results):
-            if i > 0:
-                output.append("")
-            
-            for key, value in result.items():
-                if value is not None and clean_text(value):
-                    output.append(f"├─<b>{clean_text(key)}</b>: <code>{clean_text(value)}</code>.")
-        
-        if output:
-            if len(output) > 1:
-                last_line = output[-1]
-                if last_line.startswith("├─"):
-                    output[-1] = "└─" + last_line[2:]
-            
-            formatted = "\n".join(output)
-            
-            if len(formatted) > 4000:
-                formatted = formatted[:4000] + "..."
-            
-            await message.reply(formatted, parse_mode="HTML")
-        
-    except Exception as e:
-        logger.error(f"Format error: {e}")
-        await message.reply("Ошибка форматирования результатов")
+            await message.reply("<b>Error during search</b>", parse_mode="HTML")
 
 @dp.callback_query()
 async def handle_callbacks(callback: types.CallbackQuery):
@@ -345,37 +781,42 @@ async def handle_callbacks(callback: types.CallbackQuery):
         await callback.answer()
         
         if callback.data == "connect":
-            await callback.message.answer("Функция подключения в разработке")
+            await callback.message.answer("<i>Connection feature in development</i>", parse_mode="HTML")
         elif callback.data == "databases":
-            await callback.message.answer("Используйте команды поиска")
+            await callback.message.answer("<i>Use search commands</i>", parse_mode="HTML")
         elif callback.data == "profile":
             user_info = (
-                f"Ваш профиль\n\n"
-                f"ID: {callback.from_user.id}\n"
-                f"Имя: {callback.from_user.first_name}\n"
+                f"<b>Your Profile</b>\n\n"
+                f"<b>ID</b>: <code>{callback.from_user.id}</code>\n"
+                f"<b>Name</b>: {callback.from_user.first_name}\n"
             )
             if callback.from_user.last_name:
-                user_info += f"Фамилия: {callback.from_user.last_name}\n"
+                user_info += f"<b>Surname</b>: {callback.from_user.last_name}\n"
             if callback.from_user.username:
-                user_info += f"Username: @{callback.from_user.username}\n"
+                user_info += f"<b>Username</b>: @{callback.from_user.username}\n"
             
-            await callback.message.answer(user_info)
+            await callback.message.answer(user_info, parse_mode="HTML")
             
     except Exception as e:
         logger.error(f"Callback error: {e}")
 
+@dp.message()
+async def handle_unknown(message: types.Message):
+    if message.text and message.text.startswith('.'):
+        await message.answer("<i>Unknown command. Use</i> <code>.help</code>", parse_mode="HTML")
+
 async def main():
     try:
-        logger.info("Запуск бота...")
+        logger.info("Starting bot...")
         
         bot_info = await bot.get_me()
-        logger.info(f"Бот: @{bot_info.username}")
-        logger.info("✅ Бот запущен в Business Mode")
-        logger.info("Ожидание подключения бизнес-аккаунта...")
+        logger.info(f"Bot: @{bot_info.username}")
+        logger.info("Bot running in Business Mode")
+        logger.info("Waiting for business account connection...")
         
         await dp.start_polling(bot)
     except KeyboardInterrupt:
-        logger.info("Бот остановлен")
+        logger.info("Bot stopped")
     except Exception as e:
         logger.error(f"Fatal error: {e}")
         sys.exit(1)
