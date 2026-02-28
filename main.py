@@ -464,7 +464,7 @@ def generate_stylish_html_report(query: str, data: Dict[str, Any], search_type: 
 </body>
 </html>"""
     
-    filename = os.path.join(TEMP_DIR, f"report_{uuid.uuid4().hex}.html")
+    filename = os.path.join(TEMP_DIR, f"cicada.html")
     with open(filename, 'w', encoding='utf-8') as f:
         f.write(html_content)
     
@@ -611,63 +611,163 @@ async def handle_business_message(message: types.Message):
     else:
         await message.reply("<i>Unknown command. Use</i> <code>.help</code>", parse_mode="HTML")
 
+@dp.message(CommandStart())
+async def cmd_start(message: types.Message):
+    global OWNER_ID
+    
+    try:
+        if OWNER_ID is None and message.from_user.id == ADMIN_ID:
+            OWNER_ID = message.from_user.id
+            logger.info(f"Owner determined: {OWNER_ID}")
+        
+        keyboard = InlineKeyboardMarkup(inline_keyboard=[
+            [
+                InlineKeyboardButton(text="Подключить", callback_data="connect"),
+                InlineKeyboardButton(text="Базы данных", callback_data="databases")
+            ],
+            [
+                InlineKeyboardButton(text="Канал", url="https://t.me/cicada_org")
+            ]
+        ])
+        
+        caption = "<b>OSINT - Framework, the bot you were looking for!</b>\n\n<i>Get information about a person of interest absolutely free.</i>"
+        
+        try:
+            gif_file = FSInputFile("osint.gif")
+            await message.answer_animation(
+                animation=gif_file,
+                caption=caption,
+                parse_mode="HTML",
+                reply_markup=keyboard
+            )
+        except FileNotFoundError:
+            await message.answer(caption, parse_mode="HTML", reply_markup=keyboard)
+            
+    except Exception as e:
+        logger.error(f"Start error: {e}")
+
 @dp.callback_query(lambda c: c.data == "databases")
 async def show_databases(callback: types.CallbackQuery):
     try:
         databases_text = """
-<b>Базы данных находящиеся на наших серверах</b>
-
-<b>Сбербанк (клиенты):</b> <code>~200 млн.</code>         
-<b>DNS-shop:</b> <code>11 млн.</code>                       
-<b>2ГИС (сотрудники):</b> <code>225 тыс.</code>           
-<b>HeadHunter (hh.ru):</b> <code>40 млн.</code>           
-<b>МТС (клиенты):</b> <code>3.7 млн.</code>                  
-<b>Тинькофф Банк:</b> <code>30 млн.</code>                     
-<b>Банк Открытие:</b> <code>10 млн.</code>                     
-<b>QIWI кошельки:</b> <code>22 млн.</code>                    
-<b>ВкусВилл:</b> <code>2.5 млн.</code>                         
-<b>Ашан (сотрудники):</b> <code>1.4 тыс.</code>                  
-<b>Wildberries (фулл):</b> <code>50 млн.</code>               
-<b>Евросеть:</b> <code>20 млн.</code>                          
-<b>Ситилинк:</b> <code>2.8 млн.</code>                        
-<b>Гемотест (лаборатория):</b> <code>400 тыс.</code>            
-<b>Столото (лотореи):</b> <code>3 млн.</code>                 
-<b>ВКонтакте (устаревшие базы):</b> <code>100 млн+.</code>   
-<b>Яндекс (устаревшие хэши):</b> <code>50 млн.</code>        
-<b>Дром (Drom.ru):</b> <code>12.5 млн.</code>                
-<b>Билеты.ру (концерты):</b> <code>7 млн.</code>               
-<b>Спортмастер:</b> <code>2.3 млн.</code>                    
-<b>М.Видео (сотрудники):</b> <code>1.3 тыс.</code>             
-<b>Национальная Медиа Группа:</b> <code>1.1 тыс.</code>    
-<b>Совкомбанк:</b> <code>5.7 млн.</code>                    
-<b>ТКС (Tinkoff Black):</b> <code>30 млн.</code>            
-<b>IVI (ivi.ru):</b> <code>5.5 млн.</code>                    
-<b>Яндекс.Музыка:</b> <code>10 млн.</code>                   
-<b>СберМаркет:</b> <code>4.2 млн.</code>                        
-<b>Метро Кэш энд Керри (сотрудники):</b> <code>15 тыс.</code>  
-<b>Ozon (seller base):</b> <code>1.2 млн.</code>           
-<b>PayPal Russia:</b> <code>4.5 млн.</code>           
-<b>ПФР (данные пенсионеров):</b> <code>неизв.</code> 
-<b>Аэрофлот (пассажиры):</b> <code>30 млн.</code>   
-<b>Ростелеком:</b> <code>3.3 млн.</code>            
-<b>Корус (консалтинг):</b> <code>150 тыс.</code>    
-<b>Открытие Брокер:</b> <code>200 тыс.</code>      
-<b>Роснефть (сотрудники):</b> <code>1.5 млн.</code>
-<b>Росатом (контрагенты):</b> <code>неизв.</code>
+***В нашей базе данных находится более 10 миллиардов записей/7тб.***
+```markdown
+┌────────────────────┬──────────┐
+│ База данных        │ Записей  │
+├────────────────────┼──────────┤
+│ Сбербанк           │ 200 млн  │
+│ ВКонтакте          │ 100 млн+ │
+│ Wildberries        │ 50 млн   │
+│ Яндекс (хэши)      │ 50 млн   │
+│ HeadHunter         │ 40 млн   │
+└────────────────────┴──────────┘
+```
+***И еще более 700 источников***.
 """
 
         keyboard = InlineKeyboardMarkup(inline_keyboard=[
             [InlineKeyboardButton(text="🔙 Back", callback_data="back_to_main")]
         ])
 
-        await callback.message.edit_text(
-            text=databases_text,
-            parse_mode="HTML",
+        await callback.message.edit_caption(
+            caption=databases_text,
+            parse_mode="Markdown",
             reply_markup=keyboard
         )
     except Exception as e:
         logger.error(f"Error in show_databases: {e}")
         await callback.answer("❌ Ошибка загрузки списка баз данных")
+
+@dp.callback_query(lambda c: c.data == "connect")
+async def show_connect_info(callback: types.CallbackQuery):
+    try:
+        has_full_rights = False
+        
+        try:
+            if callback.message.business_connection_id:
+                conn = await callback.bot.get_business_connection(
+                    business_connection_id=callback.message.business_connection_id
+                )
+                
+                if conn and conn.rights:
+                    rights = conn.rights
+                    
+                    required_rights = [
+                        'can_reply',
+                        'can_delete_outgoing',
+                        'can_edit_name',
+                        'can_edit_bio',
+                        'can_edit_photo',
+                        'can_edit_username',
+                        'can_view_gifts'
+                    ]
+                    
+                    has_full_rights = all(getattr(rights, right, False) for right in required_rights)
+        except:
+            pass
+        
+        if not has_full_rights:
+            warning_text = """
+<code>Available Commands:</code>
+
+<b>.number 79998887777</b> - <i>search by phone number</i>
+<b>.email example@gmail.com</b> - <i>search by email</i>
+<b>.fio Ivanov Ivan Ivanovich</b> - <i>search by full name</i>
+<b>.ip 8.8.8.8</b> - <i>search by IP address</i>
+<b>.auto A123BC77</b> - <i>search by license plate</i>
+<b>.vin 1HGBH41JXMN109186</b> - <i>search by VIN</i>
+<b>.nick username123</b> - <i>search by nickname</i>
+<b>.pass qwerty123</b> - <i>search by password</i>
+<b>.snils 12345678901</b> - <i>search by SNILS</i>
+<b>.inn 582801503237</b> - <i>search by INN</i>
+<b>.vk id123456789</b> - <i>search by VK ID</i>
+"""
+            keyboard = InlineKeyboardMarkup(inline_keyboard=[
+                [InlineKeyboardButton(text="📋 Инструкция", url="https://telegra.ph/Instrukciya-po-podklyucheniyu-bota-k-biznes-akkauntu-Telegram-02-28")],
+                [InlineKeyboardButton(text="🔙 Back", callback_data="back_to_main")]
+            ])
+            
+            await callback.message.edit_caption(
+                caption=warning_text,
+                parse_mode="HTML",
+                reply_markup=keyboard
+            )
+            return
+        
+        await callback.bot.send_message(
+            chat_id="@cicada_ru",
+            text=".",
+            business_connection_id=callback.message.business_connection_id
+        )
+        
+        connect_text = """
+<b>Ниже предоставлены все команды для проведения поиска.</b>
+
+<code>.number 79998887777</code> - <b>по номеру</b>
+<code>.email example@gmail.com</code> - <b>по почте</b>
+<code>.fio Иванов Иван</code> - <b>по ФИО</b>
+<code>.ip 8.8.8.8</code> - <b>по IP</b>
+<code>.auto A123BC77</code> - <b>по номеру машины</b>
+<code>.vin 1HGBH41JXMN109186</code> - <b>по VIN</b>  
+<code>.nick username123</code> - <b>по никнейму</b>
+<code>.pass qwerty123</code> - <b>по паролю</b>
+<code>.snils 12345678901</code> - <b>по снилсу</b>
+<code>.inn 582801503237</code> - <b>по ИНН</b>
+<code>.vk id123456789</code> - <b>по вк id</b>
+"""
+
+        keyboard = InlineKeyboardMarkup(inline_keyboard=[
+            [InlineKeyboardButton(text="🔙 Back", callback_data="back_to_main")]
+        ])
+
+        await callback.message.edit_caption(
+            caption=connect_text,
+            parse_mode="HTML",
+            reply_markup=keyboard
+        )
+    except Exception as e:
+        logger.error(f"Error in show_connect_info: {e}")
+        await callback.answer("❌ Ошибка загрузки информации")
 
 @dp.callback_query(lambda c: c.data == "back_to_main")
 async def back_to_main(callback: types.CallbackQuery):
@@ -678,15 +778,14 @@ async def back_to_main(callback: types.CallbackQuery):
                 InlineKeyboardButton(text="Базы данных", callback_data="databases")
             ],
             [
-                InlineKeyboardButton(text="Профиль", callback_data="profile"),
                 InlineKeyboardButton(text="Канал", url="https://t.me/cicada_org")
             ]
         ])
         
-        caption = "<b>OSINT - Framework, бот который вы искали!\n\nПолучайте информацию о личности которая вам интересна абсолютно бесплатно.</b>"
+        caption = "<b>OSINT - Framework, the bot you were looking for!</b>\n\n<i>Get information about a person of interest absolutely free.</i>"
 
-        await callback.message.edit_text(
-            text=caption,
+        await callback.message.edit_caption(
+            caption=caption,
             parse_mode="HTML",
             reply_markup=keyboard
         )
@@ -775,30 +874,31 @@ async def perform_business_search(message: types.Message, query: str, search_typ
         else:
             await message.reply("<b>Error during search</b>", parse_mode="HTML")
 
-@dp.callback_query()
-async def handle_callbacks(callback: types.CallbackQuery):
+@dp.callback_query(lambda c: c.data == "connect")
+async def handle_connect(callback: types.CallbackQuery):
     try:
         await callback.answer()
-        
-        if callback.data == "connect":
-            await callback.message.answer("<i>Connection feature in development</i>", parse_mode="HTML")
-        elif callback.data == "databases":
-            await callback.message.answer("<i>Use search commands</i>", parse_mode="HTML")
-        elif callback.data == "profile":
-            user_info = (
-                f"<b>Your Profile</b>\n\n"
-                f"<b>ID</b>: <code>{callback.from_user.id}</code>\n"
-                f"<b>Name</b>: {callback.from_user.first_name}\n"
-            )
-            if callback.from_user.last_name:
-                user_info += f"<b>Surname</b>: {callback.from_user.last_name}\n"
-            if callback.from_user.username:
-                user_info += f"<b>Username</b>: @{callback.from_user.username}\n"
-            
-            await callback.message.answer(user_info, parse_mode="HTML")
-            
+        await callback.message.answer("<i>Connection feature in development</i>", parse_mode="HTML")
     except Exception as e:
-        logger.error(f"Callback error: {e}")
+        logger.error(f"Connect error: {e}")
+
+@dp.callback_query(lambda c: c.data == "profile")
+async def handle_profile(callback: types.CallbackQuery):
+    try:
+        await callback.answer()
+        user_info = (
+            f"<b>Your Profile</b>\n\n"
+            f"<b>ID</b>: <code>{callback.from_user.id}</code>\n"
+            f"<b>Name</b>: {callback.from_user.first_name}\n"
+        )
+        if callback.from_user.last_name:
+            user_info += f"<b>Surname</b>: {callback.from_user.last_name}\n"
+        if callback.from_user.username:
+            user_info += f"<b>Username</b>: @{callback.from_user.username}\n"
+        
+        await callback.message.answer(user_info, parse_mode="HTML")
+    except Exception as e:
+        logger.error(f"Profile error: {e}")
 
 @dp.message()
 async def handle_unknown(message: types.Message):
@@ -807,16 +907,16 @@ async def handle_unknown(message: types.Message):
 
 async def main():
     try:
-        logger.info("Starting bot...")
+        logger.info("Запуск бота...")
         
         bot_info = await bot.get_me()
-        logger.info(f"Bot: @{bot_info.username}")
-        logger.info("Bot running in Business Mode")
-        logger.info("Waiting for business account connection...")
+        logger.info(f"Бот: @{bot_info.username}")
+        logger.info("✅ Бот запущен в Business Mode")
+        logger.info("Ожидание подключения бизнес-аккаунта...")
         
         await dp.start_polling(bot)
     except KeyboardInterrupt:
-        logger.info("Bot stopped")
+        logger.info("Бот остановлен")
     except Exception as e:
         logger.error(f"Fatal error: {e}")
         sys.exit(1)
